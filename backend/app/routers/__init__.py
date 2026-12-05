@@ -1,6 +1,6 @@
-"""业务路由汇总：所有模块共用一套资源路由，由领域服务完成分派。"""
+"""业务路由汇总：迁移固定路径先注册，模块动态资源路由后注册。"""
 from __future__ import annotations
 
-from app.routers import resource
+from app.routers import migration, resource
 
-ROUTERS = [resource]
+ROUTERS = [migration, resource]

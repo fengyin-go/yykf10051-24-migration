@@ -52,6 +52,19 @@ class Store:
         ).fetchone()
         return json.loads(row[0]) if row else []
 
+    @staticmethod
+    def write_rows(db, module, rows):
+        """整体写回某模块的 JSON 记录；迁移服务在同一事务内改写多模块时使用。"""
+        db.execute(
+            "UPDATE modules SET records=? WHERE name=?",
+            (json.dumps(rows, ensure_ascii=False), module),
+        )
+
+    def replace_rows(self, module, rows):
+        """开独立连接整体替换模块记录（测试重置或脚本场景使用）。"""
+        with closing(self.connect()) as db, db:
+            self.write_rows(db, module, rows)
+
     def module_names(self):
         return sorted(SEED_ROWS)
 

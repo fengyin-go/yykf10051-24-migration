@@ -77,3 +77,42 @@ npm run dev
 - 各模块的校验和状态流转位于对应的服务文件中。
 - 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
+
+## 桩号格式迁移（v1 自由文本 → v2 按米位置）
+
+`路段划分`的存量自由文本桩号迁移到可按米计算的第 2 版格式，领域代码见
+`backend/app/stake.py`（解析判定）与 `backend/app/migration.py`（迁移编排），
+前端控制台为「桩号迁移」页面（`/migration`）。
+
+### 判定规则
+
+- 正式桩号 `K09+025` 与省略 K 前缀的 `9+025` 归并为同一米值 `9025`（千米×1000+偏移），
+  规范文本统一为 `K9+025`，两条原始输入分别保留在 `stake_mapping` 对照记录中。
+- 北段临牌等无法确定距离的自由文本判定为「待核」，米值恒为 `NULL`，
+  **绝不写成 0 米**；真实的 `K0+000` 仍合法核定为 0，与待核严格区分。
+- 待核临牌须人工核查补录后重跑迁移方可核定；首次原文在`原始起点桩号/原始终点桩号`
+  中冻结，重迁移不会冲掉。
+
+### 分批上线、切换与回滚
+
+阶段机：`idle → in_progress → cut_over → rolled_back → remigrated`，
+重迁移后可再次 `cut_over`，支持多轮上线/退回。
+
+| 接口 | 作用 |
+| --- | --- |
+| `POST /api/migration/batches` | 执行下一批（按 `batch_size`），阶段停留 `in_progress`，旧部署全程可用 |
+| `POST /api/migration/cutover` | 切换前对路段/评级整模块留存快照后切到第 2 版 |
+| `POST /api/migration/rollback` | 按快照原样恢复旧部署；回执、日志、映射不清理 |
+| `POST /api/migration/remigrate` | 回滚后整表幂等重算，不产生重复评级 |
+| `GET /api/migration/verify` | 同米值归并、待核清单、伪装 0 米、唯一有效评级等核对报告 |
+| `GET /api/migration/receipts` | 桩号/评级确认回执，回滚后仍可查证 |
+| `GET /api/migration/grade-range` | 按已核定米值范围筛选评级；临牌与撤回件显式排除并留回查线索 |
+
+### 引用与评级纪律
+
+- 路段业务编号不改写；路段保留`原始起点桩号/原始终点桩号`，
+  评级保留`原始路段编号/原始起点标签/原始终点标签`，存量评级可继续按原桩号回查。
+- 同一业务编号只允许一份**已确认**有效评级（草稿/待确认为在途、已撤回为失效，均不占名额）；
+  第二份评级确认会被服务层拦截。
+- 评级确认与路段确认成功即写 `confirmation_receipt`，与业务状态同事务提交，回滚不删除。
+- 自动化校验：`backend/tests/test_stake_migration.py`（31 个用例，含 FastAPI 端到端）。
